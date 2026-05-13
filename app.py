@@ -7,6 +7,11 @@ Vibe Coding 图像滤波交互式网页
 3. 频率域滤波：傅里叶变换、频谱图、低通/高通/带通/高斯频域滤波
 4. 旋转 / 平移 / 缩放下的频谱变化对比
 5. 内置示例 + 用户上传图片
+
+重要说明：
+为避免 Streamlit Cloud / Linux 环境中 matplotlib 和 PIL 生成图片时中文字体缺失，
+本代码将“生成图片内部”的文字全部改成英文。
+网页界面文字仍然保留中文。
 """
 
 import io
@@ -27,7 +32,7 @@ from matplotlib import font_manager
 
 
 # =========================
-# 基础页面设置
+# 页面基础设置
 # =========================
 st.set_page_config(
     page_title="Vibe Coding 图像滤波实验室",
@@ -38,65 +43,33 @@ st.set_page_config(
 
 
 # =========================
-# 中文字体防乱码设置
+# matplotlib 字体设置
 # =========================
-def setup_chinese_font():
+def setup_matplotlib_font():
     """
-    解决 matplotlib 生成图片时中文显示为口口口的问题。
-    Streamlit 页面文字本身通常不会乱码，主要是 matplotlib 图像标题需要处理。
+    网页部署环境不一定有中文字体。
+    因此 matplotlib 图内标题统一使用英文。
+    这里仅设置一个稳定字体，避免负号显示异常。
     """
-    candidate_fonts = [
-        "Microsoft YaHei",
-        "SimHei",
-        "SimSun",
-        "Noto Sans CJK SC",
-        "Source Han Sans SC",
-        "Arial Unicode MS",
-        "DejaVu Sans",
-    ]
-
-    available_fonts = set(f.name for f in font_manager.fontManager.ttflist)
-
-    for font in candidate_fonts:
-        if font in available_fonts:
-            matplotlib.rcParams["font.sans-serif"] = [font]
-            matplotlib.rcParams["axes.unicode_minus"] = False
-            return font
-
     matplotlib.rcParams["font.sans-serif"] = ["DejaVu Sans"]
     matplotlib.rcParams["axes.unicode_minus"] = False
     return "DejaVu Sans"
 
 
-APP_FONT = setup_chinese_font()
+APP_FONT = setup_matplotlib_font()
 
 
 def get_pil_font(size=24):
     """
-    给 PIL 绘图使用的中文字体。
-    用于在图片上标注局部区域、角度等信息。
+    PIL 图片内标注也统一使用英文，所以使用 DejaVuSans 即可。
     """
-    possible_paths = []
-
-    if platform.system() == "Windows":
-        possible_paths = [
-            "C:/Windows/Fonts/msyh.ttc",
-            "C:/Windows/Fonts/simhei.ttf",
-            "C:/Windows/Fonts/simsun.ttc",
-            "C:/Windows/Fonts/arial.ttf",
-        ]
-    elif platform.system() == "Darwin":
-        possible_paths = [
-            "/System/Library/Fonts/PingFang.ttc",
-            "/System/Library/Fonts/STHeiti Light.ttc",
-            "/Library/Fonts/Arial Unicode.ttf",
-        ]
-    else:
-        possible_paths = [
-            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-            "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        ]
+    possible_paths = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+        "C:/Windows/Fonts/arial.ttf",
+        "C:/Windows/Fonts/calibri.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+    ]
 
     for path in possible_paths:
         try:
@@ -113,6 +86,10 @@ def get_pil_font(size=24):
 st.markdown(
     """
 <style>
+html, body, [class*="css"] {
+    font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", Arial, sans-serif;
+}
+
 .main {
     background: linear-gradient(180deg, #f8fafc 0%, #eef2ff 100%);
 }
@@ -145,19 +122,11 @@ st.markdown(
 
 .info-card {
     padding: 1rem 1.1rem;
-    background: rgba(255, 255, 255, 0.86);
+    background: rgba(255, 255, 255, 0.88);
     border: 1px solid rgba(148, 163, 184, 0.25);
     border-radius: 18px;
     box-shadow: 0 10px 26px rgba(15, 23, 42, 0.08);
     margin-bottom: 1rem;
-}
-
-.metric-card {
-    padding: 0.9rem 1rem;
-    background: white;
-    border-radius: 16px;
-    border: 1px solid rgba(148, 163, 184, 0.28);
-    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
 }
 
 .small-note {
@@ -199,7 +168,7 @@ div[data-testid="stMetricValue"] {
 
 
 # =========================
-# 工具函数
+# 通用工具函数
 # =========================
 def pil_to_rgb_np(img: Image.Image) -> np.ndarray:
     img = img.convert("RGB")
@@ -213,33 +182,46 @@ def rgb_to_gray(rgb: np.ndarray) -> np.ndarray:
 def resize_for_display(rgb: np.ndarray, max_side=960) -> np.ndarray:
     h, w = rgb.shape[:2]
     scale = min(max_side / max(h, w), 1.0)
+
     if scale < 1:
-        rgb = cv2.resize(rgb, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+        rgb = cv2.resize(
+            rgb,
+            (int(w * scale), int(h * scale)),
+            interpolation=cv2.INTER_AREA,
+        )
+
     return rgb
 
 
 def normalize_to_uint8(arr: np.ndarray) -> np.ndarray:
     arr = arr.astype(np.float32)
     min_v, max_v = np.min(arr), np.max(arr)
+
     if max_v - min_v < 1e-8:
         return np.zeros_like(arr, dtype=np.uint8)
+
     out = (arr - min_v) / (max_v - min_v) * 255
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
 def image_to_bytes(img_np: np.ndarray) -> bytes:
     if len(img_np.shape) == 2:
-        img = Image.fromarray(img_np)
+        img = Image.fromarray(img_np.astype(np.uint8))
     else:
         img = Image.fromarray(img_np.astype(np.uint8))
+
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
 
 
 def make_grid_figure(images, titles, cols=3, figsize=(12, 8), cmap=None):
+    """
+    图片内部标题必须使用英文，避免云端部署时中文字体缺失出现口口口。
+    """
     rows = math.ceil(len(images) / cols)
     fig, axes = plt.subplots(rows, cols, figsize=figsize)
+
     if rows == 1 and cols == 1:
         axes = np.array([[axes]])
     elif rows == 1:
@@ -254,6 +236,7 @@ def make_grid_figure(images, titles, cols=3, figsize=(12, 8), cmap=None):
             ax.imshow(img, cmap=cmap or "gray")
         else:
             ax.imshow(img)
+
         ax.set_title(title, fontsize=12)
         ax.axis("off")
 
@@ -281,10 +264,14 @@ def noise_estimate(gray: np.ndarray) -> float:
     return float(np.std(residual))
 
 
+# =========================
+# 内置示例图像
+# =========================
 @st.cache_data
 def generate_sample_image(kind: str, size: int = 512) -> Image.Image:
     """
-    生成内置示例图，不依赖外部网络图片，便于 GitHub + Streamlit 部署。
+    生成内置示例图，不依赖外部图片，便于 GitHub + Streamlit 部署。
+    图片中只使用英文，避免中文乱码。
     """
     h, w = size, size
     img = np.zeros((h, w, 3), dtype=np.uint8)
@@ -294,7 +281,15 @@ def generate_sample_image(kind: str, size: int = 512) -> Image.Image:
         cv2.rectangle(img, (70, 80), (240, 250), (40, 90, 220), -1)
         cv2.circle(img, (350, 170), 80, (230, 90, 80), -1)
         cv2.line(img, (60, 420), (460, 320), (20, 150, 80), 12)
-        cv2.putText(img, "Filter", (135, 410), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (20, 20, 20), 4)
+        cv2.putText(
+            img,
+            "Filter",
+            (135, 410),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1.6,
+            (20, 20, 20),
+            4,
+        )
 
     elif kind == "纹理频谱示例":
         y, x = np.mgrid[0:h, 0:w]
@@ -305,7 +300,13 @@ def generate_sample_image(kind: str, size: int = 512) -> Image.Image:
             + 30 * np.sin(2 * np.pi * y / 70)
         )
         pattern = np.clip(pattern, 0, 255).astype(np.uint8)
-        img = cv2.merge([pattern, np.roll(pattern, 25, axis=1), np.roll(pattern, 45, axis=0)])
+        img = cv2.merge(
+            [
+                pattern,
+                np.roll(pattern, 25, axis=1),
+                np.roll(pattern, 45, axis=0),
+            ]
+        )
         cv2.circle(img, (260, 260), 95, (250, 250, 250), 4)
 
     elif kind == "含噪图像示例":
@@ -313,7 +314,15 @@ def generate_sample_image(kind: str, size: int = 512) -> Image.Image:
         base[:] = (235, 240, 245)
         cv2.rectangle(base, (90, 100), (430, 390), (65, 120, 210), -1)
         cv2.circle(base, (260, 245), 110, (245, 180, 80), -1)
-        cv2.putText(base, "Noise", (150, 280), cv2.FONT_HERSHEY_SIMPLEX, 1.7, (30, 30, 30), 5)
+        cv2.putText(
+            base,
+            "Noise",
+            (150, 280),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1.7,
+            (30, 30, 30),
+            5,
+        )
         rng = np.random.default_rng(42)
         noise = rng.normal(0, 28, base.shape).astype(np.float32)
         img = np.clip(base.astype(np.float32) + noise, 0, 255).astype(np.uint8)
@@ -341,9 +350,10 @@ def load_image_from_sidebar() -> np.ndarray:
         pil_img = generate_sample_image(sample_name)
     else:
         uploaded = st.sidebar.file_uploader(
-            "上传 JPG / JPEG / PNG 图片",
+            "上传 JPG / JPEG / PNG / BMP / WEBP 图片",
             type=["jpg", "jpeg", "png", "bmp", "webp"],
         )
+
         if uploaded is None:
             st.sidebar.info("未上传图片时，默认使用内置示例。")
             pil_img = generate_sample_image("几何边缘示例")
@@ -358,7 +368,12 @@ def load_image_from_sidebar() -> np.ndarray:
 # =========================
 # 空间滤波
 # =========================
-def apply_spatial_filters(rgb: np.ndarray, kernel_size: int, gaussian_sigma: float, median_size: int):
+def apply_spatial_filters(
+    rgb: np.ndarray,
+    kernel_size: int,
+    gaussian_sigma: float,
+    median_size: int,
+):
     gray = rgb_to_gray(rgb)
 
     if kernel_size % 2 == 0:
@@ -394,6 +409,7 @@ def apply_spatial_filters(rgb: np.ndarray, kernel_size: int, gaussian_sigma: flo
 
 def build_filter_metrics(results):
     rows = []
+
     for name, img in results.items():
         if len(img.shape) == 3:
             gray = rgb_to_gray(img)
@@ -413,9 +429,12 @@ def build_filter_metrics(results):
 
 
 # =========================
-# 局部梯度方向
+# 局部梯度分析
 # =========================
 def draw_roi_and_arrow(rgb, x, y, w, h, angle_deg, magnitude):
+    """
+    在图像内部标注使用英文，避免中文乱码。
+    """
     img = Image.fromarray(rgb.copy())
     draw = ImageDraw.Draw(img)
     font = get_pil_font(22)
@@ -435,12 +454,20 @@ def draw_roi_and_arrow(rgb, x, y, w, h, angle_deg, magnitude):
     arrow_size = 14
     left = theta + math.radians(150)
     right = theta - math.radians(150)
-    p1 = (int(ex + arrow_size * math.cos(left)), int(ey + arrow_size * math.sin(left)))
-    p2 = (int(ex + arrow_size * math.cos(right)), int(ey + arrow_size * math.sin(right)))
+
+    p1 = (
+        int(ex + arrow_size * math.cos(left)),
+        int(ey + arrow_size * math.sin(left)),
+    )
+    p2 = (
+        int(ex + arrow_size * math.cos(right)),
+        int(ey + arrow_size * math.sin(right)),
+    )
+
     draw.polygon([(ex, ey), p1, p2], fill=(255, 230, 0))
 
-    label = f"局部主方向: {angle_deg:.1f}°  强度: {magnitude:.2f}"
-    draw.rectangle([10, 10, 10 + 520, 52], fill=(15, 23, 42))
+    label = f"Main Direction: {angle_deg:.1f} deg   Strength: {magnitude:.2f}"
+    draw.rectangle([10, 10, 10 + 590, 55], fill=(15, 23, 42))
     draw.text((20, 18), label, fill=(255, 255, 255), font=font)
 
     return np.array(img)
@@ -465,6 +492,7 @@ def local_gradient_analysis(rgb, x, y, w, h):
 
     weighted_gx = float(np.sum(gx * mag) / (np.sum(mag) + 1e-8))
     weighted_gy = float(np.sum(gy * mag) / (np.sum(mag) + 1e-8))
+
     main_angle = math.degrees(math.atan2(weighted_gy, weighted_gx))
     main_mag = float(np.mean(mag))
 
@@ -488,14 +516,20 @@ def local_gradient_analysis(rgb, x, y, w, h):
 
 
 def plot_gradient_orientation(angle, mag):
+    """
+    图表内部文字使用英文，避免云端中文字体缺失。
+    """
     fig, ax = plt.subplots(figsize=(7, 4))
+
     bins = np.linspace(-180, 180, 37)
     weights = mag.flatten()
+
     ax.hist(angle.flatten(), bins=bins, weights=weights)
-    ax.set_title("局部区域梯度方向直方图")
-    ax.set_xlabel("梯度方向 / 度")
-    ax.set_ylabel("加权强度")
+    ax.set_title("Gradient Orientation Histogram")
+    ax.set_xlabel("Gradient Direction / Degree")
+    ax.set_ylabel("Weighted Magnitude")
     ax.grid(alpha=0.25)
+
     plt.tight_layout()
     return fig
 
@@ -506,8 +540,10 @@ def plot_gradient_orientation(angle, mag):
 def fft_spectrum(gray):
     f = np.fft.fft2(gray)
     fshift = np.fft.fftshift(f)
+
     magnitude = np.log1p(np.abs(fshift))
     spectrum = normalize_to_uint8(magnitude)
+
     return f, fshift, spectrum
 
 
@@ -520,19 +556,25 @@ def create_frequency_mask(shape, filter_type, cutoff, cutoff2=None, gaussian_sig
 
     if filter_type == "理想低通":
         mask = dist <= cutoff
+
     elif filter_type == "理想高通":
         mask = dist >= cutoff
+
     elif filter_type == "理想带通":
         if cutoff2 is None:
             cutoff2 = cutoff * 2
+
         low, high = sorted([cutoff, cutoff2])
         mask = (dist >= low) & (dist <= high)
+
     elif filter_type == "高斯低通":
         mask = np.exp(-(dist ** 2) / (2 * gaussian_sigma ** 2))
         return mask.astype(np.float32)
+
     elif filter_type == "高斯高通":
         mask = 1 - np.exp(-(dist ** 2) / (2 * gaussian_sigma ** 2))
         return mask.astype(np.float32)
+
     else:
         mask = np.ones(shape, dtype=np.float32)
 
@@ -564,6 +606,9 @@ def apply_frequency_filter(gray, filter_type, cutoff, cutoff2, gaussian_sigma):
     return spectrum, mask_vis, filtered_spectrum, img_back
 
 
+# =========================
+# 图像变换与频谱比较
+# =========================
 def transform_image(gray, mode, rotate_angle=30, tx=40, ty=25, scale=0.75):
     h, w = gray.shape
 
@@ -572,17 +617,36 @@ def transform_image(gray, mode, rotate_angle=30, tx=40, ty=25, scale=0.75):
 
     if mode == "旋转":
         M = cv2.getRotationMatrix2D((w // 2, h // 2), rotate_angle, 1.0)
-        return cv2.warpAffine(gray, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+        return cv2.warpAffine(
+            gray,
+            M,
+            (w, h),
+            flags=cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_REFLECT,
+        )
 
     if mode == "平移":
         M = np.float32([[1, 0, tx], [0, 1, ty]])
-        return cv2.warpAffine(gray, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+        return cv2.warpAffine(
+            gray,
+            M,
+            (w, h),
+            flags=cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_REFLECT,
+        )
 
     if mode == "缩放":
-        scaled = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
-        canvas = np.zeros_like(gray)
+        scaled = cv2.resize(
+            gray,
+            None,
+            fx=scale,
+            fy=scale,
+            interpolation=cv2.INTER_LINEAR,
+        )
 
+        canvas = np.zeros_like(gray)
         sh, sw = scaled.shape
+
         if sh >= h or sw >= w:
             start_y = max((sh - h) // 2, 0)
             start_x = max((sw - w) // 2, 0)
@@ -597,7 +661,11 @@ def transform_image(gray, mode, rotate_angle=30, tx=40, ty=25, scale=0.75):
 
 
 def plot_spectrum_comparison(gray, rotate_angle, tx, ty, scale):
-    modes = ["原图", "旋转", "平移", "缩放"]
+    """
+    频谱比较图内部标题使用英文，避免中文乱码。
+    """
+    modes_en = ["Original", "Rotation", "Translation", "Scaling"]
+
     transformed = [
         transform_image(gray, "原图"),
         transform_image(gray, "旋转", rotate_angle=rotate_angle),
@@ -609,13 +677,22 @@ def plot_spectrum_comparison(gray, rotate_angle, tx, ty, scale):
 
     images = []
     titles = []
-    for mode, img, spec in zip(modes, transformed, spectra):
-        images.append(img)
-        titles.append(f"{mode}后的图像")
-        images.append(spec)
-        titles.append(f"{mode}后的频谱")
 
-    fig = make_grid_figure(images, titles, cols=4, figsize=(14, 7), cmap="gray")
+    for mode, img, spec in zip(modes_en, transformed, spectra):
+        images.append(img)
+        titles.append(f"{mode} Image")
+
+        images.append(spec)
+        titles.append(f"{mode} Spectrum")
+
+    fig = make_grid_figure(
+        images,
+        titles,
+        cols=4,
+        figsize=(14, 7),
+        cmap="gray",
+    )
+
     return fig
 
 
@@ -640,13 +717,15 @@ gray = rgb_to_gray(rgb)
 st.sidebar.markdown("---")
 st.sidebar.markdown("## 当前图像信息")
 st.sidebar.write(f"尺寸：{rgb.shape[1]} × {rgb.shape[0]}")
-st.sidebar.write(f"通道：RGB / 灰度分析")
-st.sidebar.write(f"Matplotlib 字体：{APP_FONT}")
+st.sidebar.write("通道：RGB / 灰度分析")
+st.sidebar.write(f"图像内绘图字体：{APP_FONT}")
 
 with st.expander("查看当前输入图像", expanded=True):
     c1, c2 = st.columns([1.1, 1])
+
     with c1:
         st.image(rgb, caption="当前输入图像", use_container_width=True)
+
     with c2:
         st.markdown(
             """
@@ -660,6 +739,7 @@ with st.expander("查看当前输入图像", expanded=True):
 """,
             unsafe_allow_html=True,
         )
+
         st.metric("图像宽度", rgb.shape[1])
         st.metric("图像高度", rgb.shape[0])
 
@@ -675,27 +755,75 @@ tab1, tab2, tab3, tab4 = st.tabs(
 
 
 # =========================
-# Tab 1 空间滤波器比较
+# Tab 1：空间滤波器比较
 # =========================
 with tab1:
-    st.markdown('<div class="section-title">常见空间图像滤波器比较</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="section-title">常见空间图像滤波器比较</div>',
+        unsafe_allow_html=True,
+    )
 
     c1, c2, c3 = st.columns(3)
-    with c1:
-        kernel_size = st.slider("Box / Gaussian 核大小", 3, 31, 7, step=2)
-    with c2:
-        gaussian_sigma = st.slider("Gaussian sigma", 0.1, 8.0, 1.5, step=0.1)
-    with c3:
-        median_size = st.slider("Median 核大小", 3, 21, 5, step=2)
 
-    results = apply_spatial_filters(rgb, kernel_size, gaussian_sigma, median_size)
+    with c1:
+        kernel_size = st.slider(
+            "Box / Gaussian 核大小",
+            3,
+            31,
+            7,
+            step=2,
+        )
+
+    with c2:
+        gaussian_sigma = st.slider(
+            "Gaussian sigma",
+            0.1,
+            8.0,
+            1.5,
+            step=0.1,
+        )
+
+    with c3:
+        median_size = st.slider(
+            "Median 核大小",
+            3,
+            21,
+            5,
+            step=2,
+        )
+
+    results = apply_spatial_filters(
+        rgb,
+        kernel_size,
+        gaussian_sigma,
+        median_size,
+    )
+
+    title_map = {
+        "原图": "Original",
+        "Box 均值滤波": "Box Filter",
+        "Gaussian 高斯滤波": "Gaussian Filter",
+        "Median 中值滤波": "Median Filter",
+        "Bilateral 双边滤波": "Bilateral Filter",
+        "Sobel 边缘强度": "Sobel Edge",
+        "Laplacian 二阶边缘": "Laplacian Edge",
+    }
 
     imgs = list(results.values())
-    titles = list(results.keys())
-    fig = make_grid_figure(imgs, titles, cols=3, figsize=(12, 9), cmap="gray")
+    titles = [title_map.get(k, k) for k in results.keys()]
+
+    fig = make_grid_figure(
+        imgs,
+        titles,
+        cols=3,
+        figsize=(12, 9),
+        cmap="gray",
+    )
+
     st.pyplot(fig, use_container_width=True)
 
     st.markdown("#### 滤波结果指标比较")
+
     metrics = build_filter_metrics(results)
     st.dataframe(metrics, use_container_width=True, hide_index=True)
 
@@ -704,50 +832,90 @@ with tab1:
 <div class="info-card">
     <b>观察要点：</b>
     <div class="small-note">
-    Box 和 Gaussian 会让图像更平滑，但边缘也会被削弱；Median 对椒盐噪声更有效；
-    Bilateral 在平滑噪声的同时更容易保留边缘；Sobel 和 Laplacian 更适合突出边缘和纹理变化。
+    Box 和 Gaussian 会让图像更平滑，但边缘也会被削弱；
+    Median 对椒盐噪声更有效；Bilateral 在平滑噪声的同时更容易保留边缘；
+    Sobel 和 Laplacian 更适合突出边缘和纹理变化。
     </div>
 </div>
 """,
         unsafe_allow_html=True,
     )
 
-    selected_download = st.selectbox("选择一个结果下载", list(results.keys()))
+    selected_download = st.selectbox(
+        "选择一个结果下载",
+        list(results.keys()),
+    )
+
+    safe_name = selected_download.replace("/", "_").replace("\\", "_")
+
     st.download_button(
         label="下载当前滤波结果 PNG",
         data=image_to_bytes(results[selected_download]),
-        file_name=f"{selected_download}.png",
+        file_name=f"{safe_name}.png",
         mime="image/png",
     )
 
 
 # =========================
-# Tab 2 局部梯度方向演示
+# Tab 2：局部梯度方向演示
 # =========================
 with tab2:
-    st.markdown('<div class="section-title">图像局部区域梯度方向计算</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="section-title">图像局部区域梯度方向计算</div>',
+        unsafe_allow_html=True,
+    )
 
     h_img, w_img = gray.shape
 
     c1, c2, c3, c4 = st.columns(4)
+
     with c1:
-        x = st.slider("区域左上角 X", 0, max(w_img - 10, 1), int(w_img * 0.25))
+        x = st.slider(
+            "区域左上角 X",
+            0,
+            max(w_img - 10, 1),
+            int(w_img * 0.25),
+        )
+
     with c2:
-        y = st.slider("区域左上角 Y", 0, max(h_img - 10, 1), int(h_img * 0.25))
+        y = st.slider(
+            "区域左上角 Y",
+            0,
+            max(h_img - 10, 1),
+            int(h_img * 0.25),
+        )
+
     with c3:
-        roi_w = st.slider("区域宽度", 20, max(w_img - x, 20), min(160, max(w_img - x, 20)))
+        roi_w = st.slider(
+            "区域宽度",
+            20,
+            max(w_img - x, 20),
+            min(160, max(w_img - x, 20)),
+        )
+
     with c4:
-        roi_h = st.slider("区域高度", 20, max(h_img - y, 20), min(160, max(h_img - y, 20)))
+        roi_h = st.slider(
+            "区域高度",
+            20,
+            max(h_img - y, 20),
+            min(160, max(h_img - y, 20)),
+        )
 
     analysis = local_gradient_analysis(rgb, x, y, roi_w, roi_h)
 
     c1, c2 = st.columns([1.1, 1])
+
     with c1:
-        st.image(analysis["annotated"], caption="局部区域与主梯度方向", use_container_width=True)
+        st.image(
+            analysis["annotated"],
+            caption="局部区域与主梯度方向",
+            use_container_width=True,
+        )
 
     with c2:
         st.metric("局部主梯度方向", f"{analysis['main_angle']:.2f}°")
         st.metric("平均梯度强度", f"{analysis['main_mag']:.2f}")
+
         st.markdown(
             """
 <div class="info-card">
@@ -770,27 +938,35 @@ with tab2:
             analysis["angle_vis"],
         ],
         [
-            "局部区域灰度图",
-            "Sobel X 梯度",
-            "Sobel Y 梯度",
-            "梯度幅值",
-            "梯度方向可视化",
+            "ROI Gray",
+            "Sobel X",
+            "Sobel Y",
+            "Gradient Magnitude",
+            "Gradient Direction",
         ],
         cols=5,
         figsize=(14, 3.2),
         cmap="gray",
     )
+
     st.pyplot(gfig, use_container_width=True)
 
-    hist_fig = plot_gradient_orientation(analysis["angle"], analysis["mag"])
+    hist_fig = plot_gradient_orientation(
+        analysis["angle"],
+        analysis["mag"],
+    )
+
     st.pyplot(hist_fig, use_container_width=True)
 
 
 # =========================
-# Tab 3 频率域滤波
+# Tab 3：频率域滤波
 # =========================
 with tab3:
-    st.markdown('<div class="section-title">基于傅里叶变换与反变换的频率域滤波</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="section-title">基于傅里叶变换与反变换的频率域滤波</div>',
+        unsafe_allow_html=True,
+    )
 
     c1, c2, c3, c4 = st.columns(4)
 
@@ -799,12 +975,30 @@ with tab3:
             "频域滤波类型",
             ["理想低通", "理想高通", "理想带通", "高斯低通", "高斯高通"],
         )
+
     with c2:
-        cutoff = st.slider("截止频率 1", 5, min(gray.shape) // 2, min(50, min(gray.shape) // 2))
+        cutoff = st.slider(
+            "截止频率 1",
+            5,
+            min(gray.shape) // 2,
+            min(50, min(gray.shape) // 2),
+        )
+
     with c3:
-        cutoff2 = st.slider("截止频率 2", 5, min(gray.shape) // 2, min(120, min(gray.shape) // 2))
+        cutoff2 = st.slider(
+            "截止频率 2",
+            5,
+            min(gray.shape) // 2,
+            min(120, min(gray.shape) // 2),
+        )
+
     with c4:
-        gaussian_sigma = st.slider("高斯频域 sigma", 5, 160, 35)
+        gaussian_sigma = st.slider(
+            "高斯频域 sigma",
+            5,
+            160,
+            35,
+        )
 
     original_spectrum, mask_vis, filtered_spectrum, img_back = apply_frequency_filter(
         gray,
@@ -815,12 +1009,25 @@ with tab3:
     )
 
     fig = make_grid_figure(
-        [gray, original_spectrum, mask_vis, filtered_spectrum, img_back],
-        ["原始灰度图", "原始频谱图", "频域滤波器掩膜", "滤波后频谱", "反变换重建图像"],
+        [
+            gray,
+            original_spectrum,
+            mask_vis,
+            filtered_spectrum,
+            img_back,
+        ],
+        [
+            "Original Gray",
+            "Original Spectrum",
+            "Frequency Mask",
+            "Filtered Spectrum",
+            "Reconstructed Image",
+        ],
         cols=5,
         figsize=(15, 3.4),
         cmap="gray",
     )
+
     st.pyplot(fig, use_container_width=True)
 
     st.markdown(
@@ -840,26 +1047,54 @@ with tab3:
     st.download_button(
         label="下载频域滤波重建图像 PNG",
         data=image_to_bytes(img_back),
-        file_name=f"{filter_type}_频域滤波结果.png",
+        file_name=f"{filter_type}_frequency_result.png",
         mime="image/png",
     )
 
 
 # =========================
-# Tab 4 频谱变化对比
+# Tab 4：旋转 / 平移 / 缩放频谱对比
 # =========================
 with tab4:
-    st.markdown('<div class="section-title">旋转 / 平移 / 缩放下的频谱变化比较</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="section-title">旋转 / 平移 / 缩放下的频谱变化比较</div>',
+        unsafe_allow_html=True,
+    )
 
     c1, c2, c3, c4 = st.columns(4)
+
     with c1:
-        rotate_angle = st.slider("旋转角度", -180, 180, 35)
+        rotate_angle = st.slider(
+            "旋转角度",
+            -180,
+            180,
+            35,
+        )
+
     with c2:
-        tx = st.slider("水平平移", -160, 160, 45)
+        tx = st.slider(
+            "水平平移",
+            -160,
+            160,
+            45,
+        )
+
     with c3:
-        ty = st.slider("垂直平移", -160, 160, 30)
+        ty = st.slider(
+            "垂直平移",
+            -160,
+            160,
+            30,
+        )
+
     with c4:
-        scale = st.slider("缩放比例", 0.30, 1.80, 0.75, step=0.05)
+        scale = st.slider(
+            "缩放比例",
+            0.30,
+            1.80,
+            0.75,
+            step=0.05,
+        )
 
     spectrum_fig = plot_spectrum_comparison(
         gray,
@@ -868,6 +1103,7 @@ with tab4:
         ty=ty,
         scale=scale,
     )
+
     st.pyplot(spectrum_fig, use_container_width=True)
 
     st.markdown(
@@ -875,7 +1111,8 @@ with tab4:
 <div class="info-card">
     <b>频谱变化规律：</b>
     <div class="small-note">
-    图像旋转后，频谱也会出现对应旋转；图像平移主要改变相位，频谱幅值图的整体形态通常变化不明显；
+    图像旋转后，频谱也会出现对应旋转；
+    图像平移主要改变相位，频谱幅值图的整体形态通常变化不明显；
     图像缩放会改变频率分布范围，空间域变大或变小会影响频域能量的集中程度。
     这些现象可以帮助理解图像结构与频率特征之间的关系。
     </div>
@@ -885,11 +1122,15 @@ with tab4:
     )
 
 
+# =========================
+# 页面底部
+# =========================
 st.markdown("---")
 st.markdown(
     """
 <div class="small-note">
-    当前网页已覆盖作业要求：空间滤波器比较、局部梯度方向计算、频率域滤波、频谱绘制、旋转/平移/缩放频谱变化比较，以及网页交互与图片上传功能。
+    当前网页已覆盖作业要求：空间滤波器比较、局部梯度方向计算、频率域滤波、频谱绘制、
+    旋转/平移/缩放频谱变化比较，以及网页交互与图片上传功能。
 </div>
 """,
     unsafe_allow_html=True,
